@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Local Music Player with Folder Scanning</title>
+    <!-- Load Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load jsmediatags for reading MP3 metadata (ID3 tags) -->
+    <script src="https://cdn.jsdelivr.net/npm/jsmediatags@3.9.7/dist/jsmediatags.min.js"></script>
+    <style>
+        /* Custom styles for a dark, elegant player */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a1a1a;
+            color: #e0e0e0;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+            padding: 2rem;
+        }
+        .player-container {
+            width: 100%;
+            max-width: 1024px;
+            background-color: #242424;
+            border-radius: 1.5rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            padding: 2rem;
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 2rem;
+        }
+        @media (max-width: 768px) {
+            .player-container {
+                grid-template-columns: 1fr;
+                padding: 1rem;
+            }
+        }
+        .control-button {
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .control-button:hover {
+            color: #4CAF50; /* Green highlight */
+            transform: scale(1.05);
+        }
+        .active-mode {
+            color: #4CAF50;
+            filter: drop-shadow(0 0 5px #4CAF50);
+        }
+        .queue-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem 1rem;
+            border-radius: 0.5rem;
+            margin-bottom: 0.5rem;
+            transition: background-color 0.15s;
+            cursor: pointer;
+        }
+        .queue-item:hover {
+            background-color: #333333;
+        }
+        .queue-item.active-track {
+            background-color: #4CAF50;
+            color: #ffffff;
+            font-weight: 600;
+        }
+        /* Custom range slider styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 8px;
+            background: #3a3a3a;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #4CAF50;
+            cursor: pointer;
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+        }
+        #track-art {
+            aspect-ratio: 1 / 1;
+            max-width: 100%;
+            height: auto;
+            object-fit: cover;
+            border-radius: 0.75rem;
+            background-color: #333333;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.4);
+            margin-bottom: 1.5rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="player-container">
+        <!-- Main Player & Controls Section -->
+        <div class="main-player">
+            <h1 class="text-3xl font-extrabold mb-6 text-center text-green-400">Directory Music Player</h1>
+
+            <!-- File Input / Directory Scanner Button -->
+            <div class="mb-6">
+                <button id="scan-directory-btn"
+                        class="w-full py-3 px-6 rounded-full border-0 text-lg font-bold
+                               bg-green-500 text-white shadow-lg shadow-green-500/30
+                               hover:bg-green-600 transition duration-150 ease-in-out
+                               flex items-center justify-center space-x-2"
+                        title="Select a folder to scan for all music files">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <span>Scan Music Folder</span>
+                </button>
+            </div>
+
+            <!-- Current Track Display -->
+            <div class="text-center">
+                <img id="track-art" src="https://placehold.co/300x300/4CAF50/ffffff?text=No+Music" alt="Album Art" class="mx-auto">
+                <p id="track-name" class="text-3xl font-bold mt-2 truncate">Select folder to load music</p>
+                <p id="track-artist" class="text-xl text-gray-400 truncate"></p>
+                <p id="track-album" class="text-sm text-gray-500 truncate"></p>
+            </div>
+
+            <!-- Playback Slider & Time -->
+            <div class="mt-8">
+                <div class="flex justify-between text-sm text-gray-400 mb-1">
+                    <span id="current-time">0:00</span>
+                    <span id="total-duration">0:00</span>
+                </div>
+                <input type="range" id="seek-slider" value="0" max="100">
+            </div>
+
+            <!-- Controls -->
+            <div class="flex justify-center items-center space-x-6 mt-8">
+                <!-- Loop Button -->
+                <button id="loop-btn" class="control-button p-2 rounded-full" title="Loop Mode">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v6l3-3-3-3"/><path d="M12 22v-6l3 3-3 3"/><path d="M4 12a8 8 0 0 1 8-8m7.5 4a8 8 0 0 1 1.95 8.5" /></svg>
+                </button>
+
+                <!-- Previous Button -->
+                <button id="prev-btn" class="control-button p-2 rounded-full" title="Previous Track">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 18V6l-8 6z"/><path d="M21 6v12h-3V6z"/></svg>
+                </button>
+
+                <!-- Play/Pause Button -->
+                <button id="play-pause-btn" class="control-button p-4 rounded-full bg-green-500 text-white shadow-lg shadow-green-500/50 hover:bg-green-600">
+                    <!-- Play Icon -->
+                    <svg id="play-icon" xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8"><path d="M5 3l14 9-14 9V3z"/></svg>
+                    <!-- Pause Icon (Initially hidden) -->
+                    <svg id="pause-icon" xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8 hidden"><path d="M6 5v14"/><path d="M18 5v14"/></svg>
+                </button>
+
+                <!-- Next Button -->
+                <button id="next-btn" class="control-button p-2 rounded-full" title="Next Track">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 18V6l8 6z"/><path d="M3 6v12h3V6z"/></svg>
+                </button>
+
+                <!-- Shuffle Button -->
+                <button id="shuffle-btn" class="control-button p-2 rounded-full" title="Shuffle Mode">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20l7-7"/><path d="M21 13v5h-5"/><path d="M16 13l-4 4-2-2-7 7"/></svg>
+                </button>
+            </div>
+
+            <!-- Volume Control -->
+            <div class="flex items-center space-x-3 mt-8">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-gray-400"><path d="M11 5L6 9H2v6h4l5 4z"/></svg>
+                <input type="range" id="volume-slider" value="100" max="100">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-gray-400"><path d="M15 8.28a6 6 0 0 1 0 7.44"/><path d="M15 8.28a6 6 0 0 1 0 7.44"/><path d="M19.07 4a10 10 0 0 1 0 16"/><path d="M11 5L6 9H2v6h4l5 4z"/></svg>
+            </div>
+
+            <!-- Error/Status Message Box -->
+            <div id="status-box" class="mt-6 text-sm text-center text-red-400 p-2 rounded bg-red-900/20 hidden"></div>
+        </div>
+
+        <!-- Queue/Playlist Section -->
+        <div class="queue-list-section overflow-auto max-h-[80vh]">
+            <h2 class="text-xl font-semibold mb-4 text-gray-300">Queue & Playlist (<span id="queue-count">0</span> Tracks)</h2>
+            <div id="queue-list" class="space-y-2">
+                <p id="queue-placeholder" class="text-gray-500 italic">Select music folder to build your queue.</p>
+                <!-- Queue items will be inserted here by JavaScript -->
+            </div>
+            <p id="loading-indicator" class="hidden text-sm text-green-400 mt-4 text-center">Scanning folder, please wait...</p>
+        </div>
+    </div>
+
+    <script>
+        const DOM = {
+            scanDirectoryBtn: document.getElementById('scan-directory-btn'),
+            trackArt: document.getElementById('track-art'),
+            trackName: document.getElementById('track-name'),
+            trackArtist: document.getElementById('track-artist'),
+            trackAlbum: document.getElementById('track-album'),
+            currentTime: document.getElementById('current-time'),
+            totalDuration: document.getElementById('total-duration'),
+            seekSlider: document.getElementById('seek-slider'),
+            volumeSlider: document.getElementById('volume-slider'),
+            playPauseBtn: document.getElementById('play-pause-btn'),
+            playIcon: document.getElementById('play-icon'),
+            pauseIcon: document.getElementById('pause-icon'),
+            prevBtn: document.getElementById('prev-btn'),
+            nextBtn: document.getElementById('next-btn'),
+            loopBtn: document.getElementById('loop-btn'),
+            shuffleBtn: document.getElementById('shuffle-btn'),
+            queueList: document.getElementById('queue-list'),
+            queueCount: document.getElementById('queue-count'),
+            queuePlaceholder: document.getElementById('queue-placeholder'),
+            statusBox: document.getElementById('status-box'),
+            loadingIndicator: document.getElementById('loading-indicator'),
+        };
+
+        const player = {
+            audio: new Audio(),
+            playlist: [],
+            currentTrackIndex: -1,
+            isPlaying: false,
+            isLooping: false,
+            isShuffled: false,
+            updateInterval: null,
+            supportedExtensions: ['.mp3', '.wav', '.ogg', '.flac', '.aac'],
+        };
+
+        // --- Utility Functions ---
+
+        /** Shows a status message in the dedicated box. */
+        function showStatus(message, isError = false) {
+            DOM.statusBox.textContent = message;
+            DOM.statusBox.classList.remove('hidden');
+            DOM.statusBox.className = isError
+                ? 'mt-6 text-sm text-center text-red-400 p-2 rounded bg-red-900/20'
+                : 'mt-6 text-sm text-center text-green-400 p-2 rounded bg-green-900/20';
+
+            // Clear after 5 seconds
+            setTimeout(() => {
+                if(DOM.statusBox.textContent === message) {
+                    DOM.statusBox.classList.add('hidden');
+                }
+            }, 5000);
+        }
+
+        /** Formats time from seconds to MM:SS string. */
+        function formatTime(seconds) {
+            if (isNaN(seconds) || seconds < 0) return '0:00';
+            const minutes = Math.floor(seconds / 60);
+            const remainingSeconds = Math.floor(seconds % 60);
+            const paddedSeconds = String(remainingSeconds).padStart(2, '0');
+            return `${minutes}:${paddedSeconds}`;
+        }
+
+        /** Clears the timer interval. */
+        function clearIntervals() {
+            if (player.updateInterval) {
+                clearInterval(player.updateInterval);
+                player.updateInterval = null;
+            }
+        }
+
+        // --- Metadata Reading Function (Uses jsmediatags) ---
+
+        /** Reads ID3 tags from a File object. */
+        function readTags(file) {
+            return new Promise((resolve) => {
+                jsmediatags.read(file, {
+                    onSuccess: function(tag) {
+                        const tags = tag.tags;
+                        let albumArt = 'https://placehold.co/300x300/4CAF50/ffffff?text=No+Art';
+
+                        // Extract album art if available
+                        if (tags.picture) {
+                            const image = tags.picture;
+                            let base64String = "";
+                            for (let i = 0; i < image.data.length; i++) {
+                                base64String += String.fromCharCode(image.data[i]);
+                            }
+                            albumArt = `data:${image.format};base64,${window.btoa(base64String)}`;
+                        }
+
+                        resolve({
+                            file: file,
+                            name: tags.title || file.name.replace(/\.[^/.]+$/, ''),
+                            artist: tags.artist || 'Unknown Artist',
+                            album: tags.album || 'Unknown Album',
+                            art: albumArt,
+                            url: URL.createObjectURL(file) // Create temporary URL for playback
+                        });
+                    },
+                    onError: function(error) {
+                        console.warn(`Error reading tags for ${file.name}:`, error);
+                        // Resolve with basic info even if tags fail
+                        resolve({
+                            file: file,
+                            name: file.name.replace(/\.[^/.]+$/, ''),
+                            artist: 'Unknown Artist (No Tags)',
+                            album: 'Unknown Album (No Tags)',
+                            art: 'https://placehold.co/300x300/4CAF50/ffffff?text=No+Art',
+                            url: URL.createObjectURL(file)
+                        });
+                    }
+                });
+            });
+        }
+
+        // --- Directory Scanning Logic ---
+
+        /** Recursively scans a directory handle for audio files. */
+        async function scanDirectory(dirHandle) {
+            let files = [];
+            for await (const entry of dirHandle.values()) {
+                if (entry.kind === 'file') {
+                    const ext = entry.name.toLowerCase().substring(entry.name.lastIndexOf('.'));
+                    if (player.supportedExtensions.includes(ext)) {
+                        files.push(await entry.getFile());
+                    }
+                } else if (entry.kind === 'directory') {
+                    // Recursively scan subdirectories
+                    files = files.concat(await scanDirectory(entry));
+                }
+            }
+            return files;
+        }
+
+        /** Handles the overall process of picking and scanning a directory. */
+        async function loadMusicFromDirectory() {
+            if (!('showDirectoryPicker' in window)) {
+                showStatus("Error: Your browser does not support the Directory Picker API. Please use a modern browser (Chrome, Edge, Firefox).", true);
+                return;
+            }
+
+            try {
+                // 1. Show picker and get directory handle
+                const dirHandle = await window.showDirectoryPicker();
+
+                DOM.loadingIndicator.classList.remove('hidden');
+                DOM.scanDirectoryBtn.disabled = true;
+                showStatus(`Scanning directory: ${dirHandle.name}...`);
+
+                // 2. Scan recursively for files
+                const rawFiles = await scanDirectory(dirHandle);
+
+                if (rawFiles.length === 0) {
+                    showStatus(`Found 0 music files in '${dirHandle.name}'. Please try another folder.`, true);
+                    player.playlist = [];
+                    renderQueue();
+                    return;
+                }
+
+                showStatus(`Found ${rawFiles.length} music file(s). Reading metadata...`);
+
+                // 3. Read metadata
+                const tracksWithTags = await Promise.all(rawFiles.map(readTags));
+                player.playlist = tracksWithTags;
+                renderQueue();
+                loadTrack(0);
+                playTrack(); // Auto-start the first track
+                showStatus(`Playlist created with ${player.playlist.length} tracks.`);
+
+            } catch (error) {
+                if (error.name === 'AbortError') {
+                    showStatus("Directory selection cancelled.", false);
+                } else {
+                    console.error("Directory scanning error:", error);
+                    showStatus(`Error loading files: ${error.message}`, true);
+                }
+            } finally {
+                DOM.loadingIndicator.classList.add('hidden');
+                DOM.scanDirectoryBtn.disabled = false;
+            }
+        }
+
+
+        // --- Player Controls & UI Update (Same as before, simplified) ---
+
+        /** Loads a track into the audio element and updates the UI. */
+        function loadTrack(index) {
+            if (index < 0 || index >= player.playlist.length) {
+                // Logic to stop or wrap around playlist
+                const totalTracks = player.playlist.length;
+                if (player.isLooping && totalTracks > 0) {
+                     // If looping, wraps to the start
+                    index = index % totalTracks;
+                    if (index < 0) index = totalTracks - 1; // Handle wrap-around from the start
+                } else {
+                    // Stop playback if not looping and reached end/start
+                    player.currentTrackIndex = -1;
+                    player.audio.pause();
+                    player.isPlaying = false;
+                    togglePlayPauseIcon();
+                    updateTrackDisplay();
+                    clearIntervals();
+                    showStatus("Playlist finished.");
+                    return;
+                }
+            }
+
+            clearIntervals();
+            player.currentTrackIndex = index;
+            const track = player.playlist[index];
+
+            player.audio.src = track.url;
+            player.audio.load();
+
+            updateTrackDisplay();
+            player.audio.addEventListener('loadedmetadata', () => {
+                DOM.totalDuration.textContent = formatTime(player.audio.duration);
+                DOM.seekSlider.max = player.audio.duration;
+                if (player.isPlaying) {
+                     // Auto-play next track if already playing
+                    playTrack();
+                } else {
+                    // Set to initial state
+                    DOM.currentTime.textContent = '0:00';
+                    DOM.seekSlider.value = 0;
+                }
+            }, { once: true });
+
+            // Start the time update interval
+            player.updateInterval = setInterval(updateTime, 1000);
+        }
+
+        /** Updates the current time and seek slider position. */
+        function updateTime() {
+            if (!player.audio.paused && !player.audio.ended && player.audio.duration) {
+                const currentTime = player.audio.currentTime;
+                const duration = player.audio.duration;
+
+                // Update slider and time display
+                DOM.seekSlider.value = currentTime;
+                DOM.currentTime.textContent = formatTime(currentTime);
+
+                // Ensure max duration is set correctly
+                if (DOM.seekSlider.max !== duration) {
+                    DOM.totalDuration.textContent = formatTime(duration);
+                    DOM.seekSlider.max = duration;
+                }
+            }
+        }
+
+        /** Toggles between play and pause icons. */
+        function togglePlayPauseIcon() {
+            if (player.isPlaying) {
+                DOM.playIcon.classList.add('hidden');
+                DOM.pauseIcon.classList.remove('hidden');
+            } else {
+                DOM.playIcon.classList.remove('hidden');
+                DOM.pauseIcon.classList.add('hidden');
+            }
+        }
+
+        function playTrack() {
+            if (player.currentTrackIndex === -1 && player.playlist.length > 0) {
+                loadTrack(0); // Start from the beginning if nothing is loaded
+            }
+            if (player.currentTrackIndex !== -1) {
+                player.audio.play()
+                    .then(() => {
+                        player.isPlaying = true;
+                        togglePlayPauseIcon();
+                    })
+                    .catch(e => {
+                        console.error("Playback failed (user interaction required):", e);
+                        showStatus("Playback requires user interaction (click play or slider).", true);
+                        player.isPlaying = false;
+                        togglePlayPauseIcon();
+                    });
+            }
+        }
+
+        function pauseTrack() {
+            player.audio.pause();
+            player.isPlaying = false;
+            togglePlayPauseIcon();
+        }
+
+        function playNext() {
+            if (player.playlist.length === 0) return;
+
+            if (player.isShuffled) {
+                // Play a random track
+                let nextIndex;
+                do {
+                    nextIndex = Math.floor(Math.random() * player.playlist.length);
+                } while (nextIndex === player.currentTrackIndex && player.playlist.length > 1);
+                loadTrack(nextIndex);
+            } else {
+                // Normal sequential play
+                loadTrack(player.currentTrackIndex + 1);
+            }
+
+            // Only attempt to play if a track was successfully loaded
+            if (player.currentTrackIndex !== -1) {
+                playTrack();
+            }
+        }
+
+        function playPrev() {
+            if (player.playlist.length === 0) return;
+
+            // If the song is more than 3 seconds in, restart it (Samsung style)
+            if (player.audio.currentTime > 3) {
+                player.audio.currentTime = 0;
+                playTrack();
+                return;
+            }
+
+            // Otherwise, go to the previous track
+            loadTrack(player.currentTrackIndex - 1);
+            // Only attempt to play if a track was successfully loaded
+            if (player.currentTrackIndex !== -1) {
+                playTrack();
+            }
+        }
+
+        function toggleLoop() {
+            player.isLooping = !player.isLooping;
+            DOM.loopBtn.classList.toggle('active-mode', player.isLooping);
+            player.audio.loop = player.isLooping; // HTML Audio loop attribute is key here
+
+            if (player.isLooping) {
+                showStatus("Loop ON: Current track will repeat.");
+            } else {
+                showStatus("Loop OFF: Playing through playlist.");
+            }
+        }
+
+        function toggleShuffle() {
+            player.isShuffled = !player.isShuffled;
+            DOM.shuffleBtn.classList.toggle('active-mode', player.isShuffled);
+
+            if (player.isShuffled) {
+                showStatus("Shuffle ON: Tracks will play in random order.");
+            } else {
+                showStatus("Shuffle OFF: Tracks will play sequentially by queue order.");
+            }
+        }
+
+        // --- Playlist Management and Rendering ---
+
+        /** Renders the playlist/queue list in the sidebar. */
+        function renderQueue() {
+            DOM.queueList.innerHTML = '';
+            if (player.playlist.length === 0) {
+                DOM.queuePlaceholder.classList.remove('hidden');
+                DOM.queueCount.textContent = '0';
+                return;
+            }
+
+            DOM.queuePlaceholder.classList.add('hidden');
+            DOM.queueCount.textContent = player.playlist.length;
+
+            player.playlist.forEach((track, index) => {
+                const item = document.createElement('div');
+                item.className = 'queue-item text-gray-200';
+                item.dataset.index = index;
+                item.innerHTML = `
+                    <div class="flex-1 min-w-0 pr-4">
+                        <p class="font-medium truncate text-sm">${track.name}</p>
+                        <p class="text-xs text-gray-400 truncate">${track.artist} - ${track.album}</p>
+                    </div>
+                `;
+                item.addEventListener('click', () => {
+                    loadTrack(index);
+                    playTrack();
+                });
+                DOM.queueList.appendChild(item);
+            });
+            updateTrackDisplay(); // Ensure current track is highlighted
+        }
+
+        /** Updates the main UI display with current track information. */
+        function updateTrackDisplay() {
+            const track = player.playlist[player.currentTrackIndex];
+            if (!track) {
+                // Reset to default state
+                DOM.trackName.textContent = 'Select folder to load music';
+                DOM.trackArtist.textContent = '';
+                DOM.trackAlbum.textContent = '';
+                DOM.trackArt.src = 'https://placehold.co/300x300/4CAF50/ffffff?text=No+Music';
+                DOM.totalDuration.textContent = '0:00';
+                DOM.currentTime.textContent = '0:00';
+                DOM.seekSlider.value = 0;
+            } else {
+                 DOM.trackName.textContent = track.name;
+                 DOM.trackArtist.textContent = track.artist;
+                 DOM.trackAlbum.textContent = track.album;
+                 DOM.trackArt.src = track.art;
+            }
+
+
+            // Highlight the active track in the queue
+            DOM.queueList.querySelectorAll('.queue-item').forEach((el, index) => {
+                if (index === player.currentTrackIndex) {
+                    el.classList.add('active-track');
+                    // Scroll active track into view
+                    if (el.scrollIntoViewIfNeeded) {
+                        el.scrollIntoViewIfNeeded(); // Non-standard but widely supported
+                    } else {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
+
+                } else {
+                    el.classList.remove('active-track');
+                }
+            });
+        }
+
+        // --- Event Listeners Setup ---
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initial volume setting
+            player.audio.volume = DOM.volumeSlider.value / 100;
+            updateTrackDisplay(); // Initialize UI state
+
+            // 1. Directory Scanner Handler
+            DOM.scanDirectoryBtn.addEventListener('click', loadMusicFromDirectory);
+
+            // 2. Main Controls
+            DOM.playPauseBtn.addEventListener('click', () => {
+                if (player.playlist.length === 0) {
+                    showStatus("Please scan a music folder first!", true);
+                    return;
+                }
+                if (player.isPlaying) {
+                    pauseTrack();
+                } else {
+                    playTrack();
+                }
+            });
+
+            DOM.nextBtn.addEventListener('click', playNext);
+            DOM.prevBtn.addEventListener('click', playPrev);
+            DOM.loopBtn.addEventListener('click', toggleLoop);
+            DOM.shuffleBtn.addEventListener('click', toggleShuffle);
+
+            // 3. Playback Events
+            player.audio.addEventListener('ended', () => {
+                // The native audio.loop handles the 'isLooping' case, so we just handle next track logic
+                if (!player.isLooping) {
+                    playNext();
+                }
+            });
+
+            // 4. Seek Slider
+            DOM.seekSlider.addEventListener('input', () => {
+                // Temporarily stop time updates while user drags the slider
+                clearIntervals();
+                DOM.currentTime.textContent = formatTime(DOM.seekSlider.value);
+            });
+
+            DOM.seekSlider.addEventListener('change', () => {
+                player.audio.currentTime = DOM.seekSlider.value;
+                if (!player.isPlaying) {
+                    playTrack(); // Start playback if it was paused when seeking
+                }
+                // Restart the time update interval
+                player.updateInterval = setInterval(updateTime, 1000);
+            });
+
+            // 5. Volume Slider
+            DOM.volumeSlider.addEventListener('input', () => {
+                player.audio.volume = DOM.volumeSlider.value / 100;
+            });
+        });
+    </script>
+</body>
+</html>
